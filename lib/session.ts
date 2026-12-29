@@ -132,6 +132,23 @@ export function saveAccount(user: SonoraUser): void {
   }
 }
 
+export function renameAccount(previousEmail: string, nextEmail: string): void {
+  if (!canStore()) return;
+  const from = previousEmail.trim().toLowerCase();
+  const to = nextEmail.trim().toLowerCase();
+  if (!to || from === to) return;
+  const accounts = loadAccounts();
+  const name = accounts[from];
+  if (name === undefined) return;
+  try {
+    delete accounts[from];
+    accounts[to] = name;
+    window.localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch {
+    // The account name falls back to the email-derived name when storage is blocked.
+  }
+}
+
 function isLyricsSize(value: unknown): value is LyricsSize {
   return value === "sm" || value === "md" || value === "lg";
 }

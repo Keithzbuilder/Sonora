@@ -28,6 +28,7 @@ export interface Palette {
 
 const YT_VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 const YT_PLAYLIST_ID = /^[A-Za-z0-9_-]{12,}$/;
+const YT_PLAYLIST_PREFIX = /^(PL|RD|UU|OLAK|LL|FL)[A-Za-z0-9_-]{10,}$/;
 const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const COVER_VARIANTS: CoverVariant[] = ["halo", "sunburst", "tide", "chrome", "drift", "velvet"];
@@ -147,6 +148,9 @@ export function parseSourceInput(raw: string): ParseResult {
 
   if (SPOTIFY_ID.test(value)) return { ok: true, source: spotifySource("track", value) };
   if (YT_VIDEO_ID.test(value)) return { ok: true, source: youtubeVideoSource(value) };
+  if (YT_PLAYLIST_ID.test(value) && YT_PLAYLIST_PREFIX.test(value)) {
+    return { ok: true, source: youtubePlaylistSource(value) };
+  }
 
   let url: URL;
   try {
@@ -522,6 +526,17 @@ export function saveImportedTracks(email: string, tracks: ImportedTrack[]): void
     window.localStorage.setItem(storageKey(email), JSON.stringify(tracks));
   } catch {
     // The library stays in memory when storage is blocked.
+  }
+}
+
+export function moveImportedTracks(previousEmail: string, nextEmail: string, tracks: ImportedTrack[]): void {
+  saveImportedTracks(nextEmail, tracks);
+  if (typeof window === "undefined") return;
+  if (previousEmail.trim().toLowerCase() === nextEmail.trim().toLowerCase()) return;
+  try {
+    window.localStorage.removeItem(storageKey(previousEmail));
+  } catch {
+    // Leave the old copy behind when storage is blocked.
   }
 }
 

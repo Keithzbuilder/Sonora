@@ -51,6 +51,7 @@ import { cn } from "@/lib/cn";
 import {
   isImportedTrack,
   loadImportedTracks,
+  moveImportedTracks,
   paletteFromImage,
   saveImportedTracks,
   setImportedTrackRegistry,
@@ -58,12 +59,13 @@ import {
 } from "@/lib/imported-tracks";
 import {
   loadPlaylists,
+  movePlaylists,
   newPlaylist,
   playlistTracks,
   savePlaylists,
   type Playlist,
 } from "@/lib/playlists";
-import type { SonoraSettings, SonoraUser } from "@/lib/session";
+import { renameAccount, type SonoraSettings, type SonoraUser } from "@/lib/session";
 import {
   loadSpotifySession,
   saveSpotifySession,
@@ -617,6 +619,18 @@ export function AppShell({
     saveSpotifySession(next);
   };
 
+  const handleSaveProfile = (next: SonoraUser) => {
+    const previousEmail = user.email;
+    if (next.email !== previousEmail) {
+      // Library and playlists are keyed by email, so carry them to the new address
+      // instead of silently opening a fresh account.
+      moveImportedTracks(previousEmail, next.email, customTracks);
+      movePlaylists(previousEmail, next.email, playlists);
+      renameAccount(previousEmail, next.email);
+    }
+    onUserChange(next);
+  };
+
   const handleAddTrack = (track: ImportedTrack) => {
     updateCustomTracks((prev) => [...prev.filter((item) => item.id !== track.id), track]);
     setDialog(null);
@@ -914,7 +928,7 @@ export function AppShell({
           user={user}
           settings={settings}
           onSaveSettings={onSettingsChange}
-          onSaveProfile={onUserChange}
+          onSaveProfile={handleSaveProfile}
           spotifySession={spotifySession}
           onSpotifySessionChange={handleSpotifySessionChange}
         />
@@ -1101,6 +1115,7 @@ export function AppShell({
                 <NowPlaying
                   key="now-playing"
                   track={current}
+                  duration={currentDuration}
                   progress={progress}
                   ratio={ratio}
                   mode={activeStyle}

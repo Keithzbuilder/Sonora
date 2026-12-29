@@ -142,6 +142,17 @@ export function savePlaylists(email: string, playlists: Playlist[]): void {
   }
 }
 
+export function movePlaylists(previousEmail: string, nextEmail: string, playlists: Playlist[]): void {
+  savePlaylists(nextEmail, playlists);
+  if (typeof window === "undefined") return;
+  if (previousEmail.trim().toLowerCase() === nextEmail.trim().toLowerCase()) return;
+  try {
+    window.localStorage.removeItem(storageKey(previousEmail));
+  } catch {
+    // Leave the old copy behind when storage is blocked.
+  }
+}
+
 export function playlistTracks(playlist: Playlist): Track[] {
   return playlist.trackIds
     .map((id) => trackById(id))

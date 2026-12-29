@@ -11,6 +11,7 @@ import type { LyricsSize } from "@/lib/session";
 
 export function NowPlaying({
   track,
+  duration,
   progress,
   ratio,
   mode,
@@ -18,12 +19,14 @@ export function NowPlaying({
   onClose,
 }: {
   track: Track;
+  duration: number;
   progress: number;
   ratio: number;
   mode: CinemaStyle;
   lyricsSize: LyricsSize;
   onClose: () => void;
 }) {
+  const total = duration > 0 ? duration : track.duration;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
@@ -82,7 +85,8 @@ export function NowPlaying({
               {track.artist} · {track.album}
             </p>
             <p className="mt-3 text-[12px] tabular-nums text-muted">
-              {formatTime(progress)} <span className="text-foreground/30">/</span> {formatTime(track.duration)}
+              {formatTime(progress)} <span className="text-foreground/30">/</span>{" "}
+              {total > 0 ? formatTime(total) : "--:--"}
             </p>
             <p className="mt-5 text-[12px] leading-relaxed text-muted">
               Lyric mode: <span className="font-medium text-foreground/85">{mode.name}</span> · {mode.note}.

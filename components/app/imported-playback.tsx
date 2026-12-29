@@ -247,7 +247,9 @@ function YouTubePlayback({
         const host = document.createElement("div");
         mount.replaceChildren(host);
         player = new api.Player(host, {
-          videoId,
+          // The IFrame API throws "Invalid video id" when videoId is present but
+          // undefined, so only include it for single-video embeds.
+          ...(videoId ? { videoId } : {}),
           playerVars: {
             autoplay: 0,
             controls: 0,
