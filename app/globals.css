@@ -1,0 +1,295 @@
+@import "tailwindcss";
+
+:root {
+  --background: #050507;
+  --surface: #0b0b11;
+  --elevated: #12121a;
+  --foreground: #f6f6f9;
+  --muted: #8c8c9c;
+  --line: rgba(255, 255, 255, 0.08);
+
+  --brand: #8b5cf6;
+  --aqua: #22d3ee;
+  --flare: #d946ef;
+  --crimson: #e11d48;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-elevated: var(--elevated);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-aqua: var(--aqua);
+  --color-flare: var(--flare);
+  --color-crimson: var(--crimson);
+
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-instrument-serif), ui-serif, Georgia, serif;
+}
+
+html {
+  background: var(--background);
+  color-scheme: dark;
+  scroll-snap-type: y proximity;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@media (min-width: 1024px) and (min-height: 800px) and (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-snap-type: y mandatory;
+  }
+}
+
+[data-snap] {
+  scroll-snap-align: start;
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  overflow-x: hidden;
+}
+
+::selection {
+  background: var(--brand);
+  color: #ffffff;
+}
+
+:focus-visible {
+  outline: 2px solid var(--aqua);
+  outline-offset: 3px;
+}
+
+/* Isometric cube: three faces drawn with a single conic gradient. */
+.iso-cube {
+  --cube-top: #ff8598;
+  --cube-right: #e11d48;
+  --cube-left: #7d0a26;
+  width: 100%;
+  aspect-ratio: 1 / 1.1547;
+  clip-path: polygon(50% 0%, 100% 25%, 100% 75%, 50% 100%, 0% 75%, 0% 25%);
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.26), transparent 44%),
+    conic-gradient(
+      from -60deg at 50% 50%,
+      var(--cube-top) 0deg 120deg,
+      var(--cube-right) 120deg 240deg,
+      var(--cube-left) 240deg 360deg
+    );
+}
+
+.iso-cube--glow {
+  filter: drop-shadow(0 0 6px var(--cube-glow, var(--cube-right)))
+    drop-shadow(0 0 18px var(--cube-glow, var(--cube-right)));
+}
+
+@keyframes cube-settle {
+  0% {
+    opacity: 0;
+    transform: translateY(-26px) scale(0.55);
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cube-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.4);
+  }
+  65% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes cube-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -8px, 0) rotate(2deg);
+  }
+}
+
+.animate-cube-settle {
+  animation: cube-settle 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-cube-pop {
+  animation: cube-pop 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-cube-float {
+  animation: cube-float 5s ease-in-out infinite;
+}
+
+/* Film grain texture */
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--grain-opacity, 0.16);
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.6'/%3E%3C/svg%3E");
+}
+
+/* Scanlines for the VHS cinema style */
+.scanlines::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.22;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0.55) 0px,
+    rgba(0, 0, 0, 0.55) 1px,
+    transparent 1px,
+    transparent 3px
+  );
+}
+
+/* Cinematic vignette */
+.vignette::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(120% 95% at 50% 50%, transparent 46%, rgba(0, 0, 0, 0.72) 100%);
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Player mockup plugs its palette into these custom properties */
+.player-root {
+  --p-bg: rgba(14, 10, 26, 0.74);
+  --p-panel: rgba(10, 7, 20, 0.66);
+  --p-card: rgba(255, 255, 255, 0.05);
+  --p-border: rgba(255, 255, 255, 0.1);
+  --p-text: #f7f5ff;
+  --p-muted: rgba(247, 245, 255, 0.55);
+  --p-accent: #8b5cf6;
+  --p-accent-2: #22d3ee;
+  --p-on-accent: #ffffff;
+}
+
+@keyframes eq-bounce {
+  0%,
+  100% {
+    transform: scaleY(0.3);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.eq-bar {
+  transform-origin: bottom;
+  animation: eq-bounce 0.9s ease-in-out infinite;
+}
+
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.animate-soft-pulse {
+  animation: soft-pulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cube-settle,
+  .animate-cube-pop,
+  .animate-cube-float,
+  .eq-bar,
+  .animate-soft-pulse {
+    animation: none !important;
+  }
+}
+
+/* The authenticated app owns its own scroll containers, so the page-level
+   scroll-snap showcase rules are switched off while it is on screen. */
+html[data-view="app"] {
+  scroll-snap-type: none;
+  height: 100%;
+  overflow: hidden;
+}
+
+html[data-view="app"] body {
+  height: 100%;
+  overflow: hidden;
+}
+
+/* Range inputs used by the player bar and settings */
+.range {
+  -webkit-appearance: none;
+  appearance: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.range:hover::-webkit-slider-thumb,
+.range:focus-visible::-webkit-slider-thumb,
+.range:active::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+.range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #ffffff;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.range:hover::-moz-range-thumb,
+.range:focus-visible::-moz-range-thumb,
+.range:active::-moz-range-thumb {
+  opacity: 1;
+}
