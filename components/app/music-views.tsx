@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Clock, FolderOpen, Heart, Pause, Play, Search } from "lucide-react";
+import { Clock, FolderOpen, Heart, ListPlus, Pause, Play, Search, Trash2 } from "lucide-react";
 import { CoverArt } from "@/components/landing/cover-art";
 import { categories, tracks, type Track } from "@/components/landing/data";
 import { formatTime } from "@/components/landing/use-mock-playback";
-import { catalog, localTracks } from "@/components/app/app-data";
+import { AddSongButton } from "@/components/app/add-song-dialog";
+import { catalog, localTracks, trackById } from "@/components/app/app-data";
 import { cn } from "@/lib/cn";
+import type { ImportedTrack } from "@/lib/imported-tracks";
 import { firstName, type SonoraUser } from "@/lib/session";
 
 export interface TrackInteraction {
@@ -15,6 +17,7 @@ export interface TrackInteraction {
   likedIds: string[];
   onActivate: (track: Track) => void;
   onToggleLike: (track: Track) => void;
+  onAddToPlaylist?: (track: Track) => void;
 }
 
 function greeting(): string {
@@ -25,14 +28,27 @@ function greeting(): string {
   return "Good evening";
 }
 
-function ViewHeading({ eyebrow, title, lede }: { eyebrow: string; title: string; lede: string }) {
+function ViewHeading({
+  eyebrow,
+  title,
+  lede,
+  action,
+}: {
+  eyebrow: string;
+  title: string;
+  lede: string;
+  action?: ReactNode;
+}) {
   return (
-    <header>
-      <p className="text-[11px] font-medium uppercase tracking-[0.28em] text-muted">{eyebrow}</p>
-      <h2 className="mt-2.5 font-serif text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.02] text-foreground">
-        {title}
-      </h2>
-      <p className="mt-2.5 max-w-[60ch] text-[14px] leading-relaxed text-muted text-pretty">{lede}</p>
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <p className="text-[11px] font-medium uppercase tracking-[0.28em] text-muted">{eyebrow}</p>
+        <h2 className="mt-2.5 font-serif text-[clamp(2rem,4.4vw,3.2rem)] leading-[1.02] text-foreground">
+          {title}
+        </h2>
+        <p className="mt-2.5 max-w-[60ch] text-[14px] leading-relaxed text-muted text-pretty">{lede}</p>
+      </div>
+      {action}
     </header>
   );
 }
@@ -85,7 +101,13 @@ export function TrackCard({
         className="block w-full text-left"
       >
         <div className="relative overflow-hidden rounded-2xl border border-white/[0.08] shadow-[0_18px_40px_-22px_rgba(0,0,0,0.95)] transition duration-300 group-hover:-translate-y-1 group-hover:border-white/20">
-          <CoverArt variant={track.cover} accent={track.accent} accent2={track.accent2} className="aspect-square w-full" />
+          <CoverArt
+            variant={track.cover}
+            accent={track.accent}
+            accent2={track.accent2}
+            src={track.thumbnail}
+            className="aspect-square w-full"
+          />
           <span
             aria-hidden="true"
             className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent"
@@ -134,6 +156,17 @@ export function TrackCard({
       >
         <Heart className={cn("size-3.5", liked && "fill-current")} aria-hidden="true" />
       </button>
+
+      {interaction.onAddToPlaylist && (
+        <button
+          type="button"
+          onClick={() => interaction.onAddToPlaylist?.(track)}
+          aria-label={`Add ${track.title} to a playlist`}
+          className="absolute right-2 top-12 flex size-8 items-center justify-center rounded-full border border-white/10 bg-black/45 text-white/70 backdrop-blur-md transition hover:border-white/30 hover:text-white sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+        >
+          <ListPlus className="size-3.5" aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }
@@ -161,7 +194,13 @@ export function TrackRow({
         }
         className="relative size-11 shrink-0 overflow-hidden rounded-xl border border-white/10"
       >
-        <CoverArt variant={track.cover} accent={track.accent} accent2={track.accent2} className="size-full" />
+        <CoverArt
+          variant={track.cover}
+          accent={track.accent}
+          accent2={track.accent2}
+          src={track.thumbnail}
+          className="size-full"
+        />
         <span
           aria-hidden="true"
           className={cn(
@@ -189,22 +228,37 @@ export function TrackRow({
         </p>
       </div>
 
-      {action}
+      <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+        {action}
 
-      <span className="w-10 text-right text-[12px] tabular-nums text-muted">{formatTime(track.duration)}</span>
-
-      <button
-        type="button"
-        onClick={() => interaction.onToggleLike(track)}
-        aria-pressed={liked}
-        aria-label={liked ? `Remove ${track.title} from Liked Songs` : `Save ${track.title} to Liked Songs`}
-        className={cn(
-          "flex size-8 shrink-0 items-center justify-center rounded-full transition",
-          liked ? "text-flare" : "text-muted hover:text-foreground",
+        {interaction.onAddToPlaylist && (
+          <button
+            type="button"
+            onClick={() => interaction.onAddToPlaylist?.(track)}
+            aria-label={`Add ${track.title} to a playlist`}
+            className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition hover:text-foreground"
+          >
+            <ListPlus className="size-4" aria-hidden="true" />
+          </button>
         )}
-      >
-        <Heart className={cn("size-4", liked && "fill-current")} aria-hidden="true" />
-      </button>
+
+        <span className="hidden w-10 text-right text-[12px] tabular-nums text-muted sm:block">
+          {track.duration > 0 ? formatTime(track.duration) : "—"}
+        </span>
+
+        <button
+          type="button"
+          onClick={() => interaction.onToggleLike(track)}
+          aria-pressed={liked}
+          aria-label={liked ? `Remove ${track.title} from Liked Songs` : `Save ${track.title} to Liked Songs`}
+          className={cn(
+            "flex size-8 shrink-0 items-center justify-center rounded-full transition",
+            liked ? "text-flare" : "text-muted hover:text-foreground",
+          )}
+        >
+          <Heart className={cn("size-4", liked && "fill-current")} aria-hidden="true" />
+        </button>
+      </div>
     </li>
   );
 }
@@ -213,28 +267,35 @@ export function HomeView({
   user,
   recentIds,
   interaction,
+  onAddSong,
 }: {
   user: SonoraUser;
   recentIds: string[];
   interaction: TrackInteraction;
+  onAddSong?: () => void;
 }) {
   const [category, setCategory] = useState("All");
   const list = category === "All" ? tracks : tracks.filter((track) => track.tags.includes(category));
   const recents = recentIds
-    .map((id) => catalog.find((track) => track.id === id))
+    .map((id) => trackById(id))
     .filter((track): track is Track => Boolean(track))
     .slice(0, 4);
 
   return (
     <div className="pb-14">
-      <p className="text-[11px] font-medium uppercase tracking-[0.28em] text-muted">Your music</p>
-      <h2 className="mt-3 font-serif text-[clamp(2.3rem,5vw,3.7rem)] leading-[1.02] text-foreground">
-        {greeting()}, <span className="italic">{firstName(user.name)}</span>
-      </h2>
-      <p className="mt-3 max-w-[54ch] text-[14px] leading-relaxed text-muted text-pretty">
-        Everything below fits in 7 MB of RAM. Tap a cover to play — the room takes its colors from the
-        artwork.
-      </p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-[11px] font-medium uppercase tracking-[0.28em] text-muted">Your music</p>
+          <h2 className="mt-3 font-serif text-[clamp(2.3rem,5vw,3.7rem)] leading-[1.02] text-foreground">
+            {greeting()}, <span className="italic">{firstName(user.name)}</span>
+          </h2>
+          <p className="mt-3 max-w-[54ch] text-[14px] leading-relaxed text-muted text-pretty">
+            Everything below fits in 7 MB of RAM. Tap a cover to play — the room takes its colors from the
+            artwork.
+          </p>
+        </div>
+        {onAddSong && <AddSongButton onClick={onAddSong} />}
+      </div>
 
       <div role="group" aria-label="Filter tracks" className="mt-6 flex flex-wrap gap-2">
         {categories.map((item) => (
@@ -275,15 +336,80 @@ export function HomeView({
   );
 }
 
-export function LibraryView({ interaction }: { interaction: TrackInteraction }) {
+export function LibraryView({
+  interaction,
+  importedTracks,
+  onAddSong,
+  onRemoveImported,
+}: {
+  interaction: TrackInteraction;
+  importedTracks: ImportedTrack[];
+  onAddSong?: () => void;
+  onRemoveImported?: (trackId: string) => void;
+}) {
   return (
     <div className="pb-14">
       <ViewHeading
         eyebrow="Collection"
         title="Your Library"
-        lede="Six tracks from the Sonora catalogue, plus four files read straight from disk. Everything stays on this machine."
+        lede="Tracks from the Sonora catalogue, files read straight from disk, and anything you import from YouTube or Spotify. Imported songs stay on this device."
+        action={onAddSong ? <AddSongButton onClick={onAddSong} variant="primary" /> : undefined}
       />
-      <ul className="mt-6 flex flex-col gap-0.5">
+
+      {importedTracks.length > 0 && (
+        <section aria-label="Imported songs" className="mt-7">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+              Imported from YouTube &amp; Spotify
+            </h3>
+            <span className="text-[12px] tabular-nums text-muted">
+              {importedTracks.length} {importedTracks.length === 1 ? "song" : "songs"} saved on this device
+            </span>
+          </div>
+          <ul className="mt-3 flex flex-col gap-0.5">
+            {importedTracks.map((track) => (
+              <TrackRow
+                key={track.id}
+                track={track}
+                interaction={interaction}
+                action={
+                  onRemoveImported ? (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveImported(track.id)}
+                      aria-label={`Remove ${track.title} from your library`}
+                      className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted transition hover:text-crimson"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </button>
+                  ) : undefined
+                }
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {importedTracks.length === 0 && onAddSong && (
+        <section
+          aria-label="Import songs"
+          className="mt-7 flex flex-col items-start gap-3 rounded-3xl border border-dashed border-white/10 bg-white/[0.02] px-5 py-6 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div>
+            <p className="text-[14px] font-semibold text-foreground">Bring your own links</p>
+            <p className="mt-1 max-w-[52ch] text-[13px] leading-relaxed text-muted text-pretty">
+              Paste a YouTube or Spotify link and it lands here, playable from Sonora&apos;s transport bar
+              with cover-matched glow.
+            </p>
+          </div>
+          <AddSongButton onClick={onAddSong} />
+        </section>
+      )}
+
+      <h3 className="mt-8 text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+        Sonora catalogue &amp; local files
+      </h3>
+      <ul className="mt-3 flex flex-col gap-0.5">
         {catalog.map((track) => (
           <TrackRow key={track.id} track={track} interaction={interaction} />
         ))}
@@ -294,7 +420,7 @@ export function LibraryView({ interaction }: { interaction: TrackInteraction }) 
 
 export function LikedView({ interaction }: { interaction: TrackInteraction }) {
   const liked = interaction.likedIds
-    .map((id) => catalog.find((track) => track.id === id))
+    .map((id) => trackById(id))
     .filter((track): track is Track => Boolean(track));
 
   return (
@@ -333,7 +459,7 @@ export function RecentsView({
   interaction: TrackInteraction;
 }) {
   const recents = recentIds
-    .map((id) => catalog.find((track) => track.id === id))
+    .map((id) => trackById(id))
     .filter((track): track is Track => Boolean(track));
 
   return (
@@ -381,13 +507,22 @@ export function LocalView({ interaction }: { interaction: TrackInteraction }) {
   );
 }
 
-export function SearchView({ interaction }: { interaction: TrackInteraction }) {
+export function SearchView({
+  interaction,
+  importedTracks,
+  onAddSong,
+}: {
+  interaction: TrackInteraction;
+  importedTracks: ImportedTrack[];
+  onAddSong?: () => void;
+}) {
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("All");
   const trimmed = query.trim().toLowerCase();
 
   const results = useMemo(() => {
-    return catalog.filter((track) => {
+    const pool: Track[] = [...importedTracks, ...catalog];
+    return pool.filter((track) => {
       const matchesTag = tag === "All" || track.tags.includes(tag);
       if (!matchesTag) return false;
       if (!trimmed) return true;
@@ -395,14 +530,15 @@ export function SearchView({ interaction }: { interaction: TrackInteraction }) {
         value.toLowerCase().includes(trimmed),
       );
     });
-  }, [tag, trimmed]);
+  }, [tag, trimmed, importedTracks]);
 
   return (
     <div className="pb-14">
       <ViewHeading
         eyebrow="Find anything"
         title="Search"
-        lede="Filter the whole library locally — it finishes before you lift a finger from the keyboard."
+        lede="Filter the whole library locally — catalogue, local files, and your YouTube and Spotify imports."
+        action={onAddSong ? <AddSongButton onClick={onAddSong} variant="primary" /> : undefined}
       />
 
       <div className="relative mt-6 max-w-[560px]">
@@ -460,7 +596,7 @@ export function SearchView({ interaction }: { interaction: TrackInteraction }) {
 
       <p className="mt-6 flex items-center gap-2 text-[12px] text-muted">
         <FolderOpen className="size-3.5" aria-hidden="true" />
-        Local files are searched alongside your catalogue.
+        Local files and imported songs are searched alongside your catalogue.
       </p>
     </div>
   );

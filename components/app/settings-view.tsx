@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -13,6 +13,7 @@ import {
   type SonoraSettings,
   type SonoraUser,
 } from "@/lib/session";
+import type { SpotifySession } from "@/lib/spotify-session";
 
 function Toggle({
   id,
@@ -102,16 +103,161 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const inputClass =
   "h-11 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3.5 text-[14px] text-foreground outline-none transition placeholder:text-muted/60 focus:border-white/30 focus:bg-white/[0.07]";
 
+function SpotifyPremiumSection({
+  session,
+  onChange,
+}: {
+  session: SpotifySession;
+  onChange: (next: SpotifySession) => void;
+}) {
+  const [token, setToken] = useState(session.token);
+  const [enabled, setEnabled] = useState(session.enabled);
+  const [error, setError] = useState<string | null>(null);
+
+  const connected = session.enabled && session.token.length > 0;
+
+  const handleToggle = (next: boolean) => {
+    setError(null);
+    setEnabled(next);
+    if (!next) onChange({ enabled: false, token: session.token });
+  };
+
+  const handleSaveToken = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const cleaned = token.trim();
+    if (cleaned.length < 20) {
+      setError("Paste a full Spotify OAuth access token.");
+      return;
+    }
+    setError(null);
+    setEnabled(true);
+    onChange({ enabled: true, token: cleaned });
+  };
+
+  const handleDisconnect = () => {
+    setError(null);
+    setEnabled(false);
+    onChange({ enabled: false, token: "" });
+  };
+
+  return (
+    <section
+      aria-labelledby="settings-spotify"
+      className="rounded-3xl border border-white/[0.07] bg-white/[0.025] p-5 sm:p-6"
+    >
+      <h3 id="settings-spotify" className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">
+        Spotify Premium (SDK)
+      </h3>
+      <p className="mt-1 max-w-[62ch] text-[12.5px] leading-relaxed text-muted">
+        Spotify tracks use Spotify&apos;s official embed out of the box. Connect your own Premium account with
+        an OAuth access token to route playback through the Web Playback SDK so Sonora&apos;s transport bar
+        controls play, pause, seek, and volume.
+      </p>
+      <div className="mt-3">
+        <SettingRow
+          label="Connect Spotify Premium (SDK)"
+          hint={
+            connected
+              ? "Token saved on this device — Spotify tracks will try the SDK first and fall back to the embed."
+              : "Off — Spotify tracks play through the official embed."
+          }
+        >
+          <Toggle
+            id="toggle-spotify-sdk"
+            checked={enabled}
+            onChange={handleToggle}
+            label="Connect Spotify Premium (SDK)"
+          />
+        </SettingRow>
+      </div>
+
+      {enabled && (
+        <div className="mt-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+          {connected ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="flex items-center gap-2 text-[12.5px] font-medium text-aqua" role="status">
+                <Check className="size-4" aria-hidden="true" />
+                Connected — token stored in this browser only.
+              </p>
+              <button
+                type="button"
+                onClick={handleDisconnect}
+                className="flex h-9 items-center rounded-full border border-white/12 bg-white/[0.04] px-4 text-[12.5px] font-medium text-foreground transition hover:border-crimson/50 hover:text-crimson"
+              >
+                Disconnect
+              </button>
+            </div>
+          ) : (
+            <form noValidate onSubmit={handleSaveToken}>
+              <label
+                htmlFor="spotify-token"
+                className="mb-1.5 block text-[11px] font-medium uppercase tracking-[0.16em] text-muted"
+              >
+                OAuth access token
+              </label>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  id="spotify-token"
+                  name="spotify-token"
+                  type="password"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={token}
+                  onChange={(event) => {
+                    setToken(event.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="BQ…"
+                  aria-invalid={Boolean(error)}
+                  aria-describedby={error ? "spotify-token-error" : "spotify-token-hint"}
+                  className={cn(
+                    inputClass,
+                    "scroll-mb-28",
+                    error && "border-crimson/70 focus:border-crimson",
+                  )}
+                />
+                <button
+                  type="submit"
+                  className="flex h-11 shrink-0 items-center justify-center rounded-full bg-foreground px-5 text-[13px] font-semibold text-background transition hover:bg-white"
+                >
+                  Save token
+                </button>
+              </div>
+              {error && (
+                <p id="spotify-token-error" role="alert" className="mt-1.5 text-[12px] font-medium text-crimson">
+                  {error}
+                </p>
+              )}
+              <p id="spotify-token-hint" className="mt-2 text-[12px] leading-relaxed text-muted">
+                Needs the <span className="text-foreground/80">streaming</span>,{" "}
+                <span className="text-foreground/80">user-read-email</span>,{" "}
+                <span className="text-foreground/80">user-read-private</span>, and{" "}
+                <span className="text-foreground/80">user-modify-playback-state</span> scopes plus a Premium
+                account. Tokens expire hourly. It stays in this browser and is never sent to Sonora&apos;s
+                servers; playback requests go straight to Spotify.
+              </p>
+            </form>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function SettingsView({
   user,
   settings,
   onSaveSettings,
   onSaveProfile,
+  spotifySession,
+  onSpotifySessionChange,
 }: {
   user: SonoraUser;
   settings: SonoraSettings;
   onSaveSettings: (next: SonoraSettings) => void;
   onSaveProfile: (next: SonoraUser) => void;
+  spotifySession: SpotifySession;
+  onSpotifySessionChange: (next: SpotifySession) => void;
 }) {
   const [draft, setDraft] = useState<SonoraSettings>(settings);
   const [profile, setProfile] = useState({ name: user.name, email: user.email });
@@ -329,6 +475,12 @@ export function SettingsView({
             </SettingRow>
           </div>
         </section>
+
+        <SpotifyPremiumSection
+          key={`${spotifySession.enabled}:${spotifySession.token}`}
+          session={spotifySession}
+          onChange={onSpotifySessionChange}
+        />
 
         <div className="sticky bottom-0 z-10 -mx-5 mt-1 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.07] bg-background/85 px-5 py-3 backdrop-blur-xl sm:-mx-8 sm:px-8">
           <p className="text-[12px] text-muted" role="status">

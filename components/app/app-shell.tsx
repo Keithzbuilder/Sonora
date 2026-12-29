@@ -1,18 +1,21 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowLeft,
+  Check,
   Clock,
   Download,
   FolderOpen,
   Heart,
   Home,
   Library,
+  ListMusic,
   LogOut,
   Menu as MenuIcon,
   Palette,
+  Plus,
   Search,
   SlidersHorizontal,
   X,
@@ -34,9 +37,38 @@ import {
   type TrackInteraction,
 } from "@/components/app/music-views";
 import { SettingsView } from "@/components/app/settings-view";
+import { PlaylistCover, PlaylistsView, PlaylistView } from "@/components/app/playlist-views";
+import {
+  AddToPlaylistDialog,
+  AddTracksDialog,
+  DeletePlaylistDialog,
+  PlaylistFormDialog,
+} from "@/components/app/playlist-dialogs";
+import { AddSongDialog } from "@/components/app/add-song-dialog";
+import { ImportedPlayback } from "@/components/app/imported-playback";
 import { catalog, trackById, viewTitles, type AppView } from "@/components/app/app-data";
 import { cn } from "@/lib/cn";
+import {
+  isImportedTrack,
+  loadImportedTracks,
+  paletteFromImage,
+  saveImportedTracks,
+  setImportedTrackRegistry,
+  type ImportedTrack,
+} from "@/lib/imported-tracks";
+import {
+  loadPlaylists,
+  newPlaylist,
+  playlistTracks,
+  savePlaylists,
+  type Playlist,
+} from "@/lib/playlists";
 import type { SonoraSettings, SonoraUser } from "@/lib/session";
+import {
+  loadSpotifySession,
+  saveSpotifySession,
+  type SpotifySession,
+} from "@/lib/spotify-session";
 
 interface SidebarItem {
   view: AppView;
@@ -44,9 +76,15 @@ interface SidebarItem {
   icon: ReactNode;
 }
 
+function randomTrackId(tracks: Track[]): string | undefined {
+  if (tracks.length === 0) return undefined;
+  return tracks[Math.floor(Math.random() * tracks.length)]?.id;
+}
+
 const musicNav: SidebarItem[] = [
   { view: "home", label: "Home", icon: <Home className="size-4" /> },
   { view: "library", label: "Library", icon: <Library className="size-4" /> },
+  { view: "playlists", label: "Playlists", icon: <ListMusic className="size-4" /> },
   { view: "liked", label: "Liked Songs", icon: <Heart className="size-4" /> },
   { view: "recents", label: "Recents", icon: <Clock className="size-4" /> },
   { view: "local", label: "Local Files", icon: <FolderOpen className="size-4" /> },
@@ -94,14 +132,22 @@ function SidebarButton({
 function SidebarContent({
   view,
   settings,
+  playlists,
+  activePlaylistId,
   onNavigate,
+  onOpenPlaylist,
+  onNewPlaylist,
   onBackToLanding,
   onLogout,
   onClose,
 }: {
   view: AppView;
   settings: SonoraSettings;
+  playlists: Playlist[];
+  activePlaylistId: string | null;
   onNavigate: (view: AppView) => void;
+  onOpenPlaylist: (id: string) => void;
+  onNewPlaylist: () => void;
   onBackToLanding: () => void;
   onLogout: () => void;
   onClose?: () => void;
@@ -145,6 +191,68 @@ function SidebarContent({
             />
           ))}
         </ul>
+
+        <div className="my-3 flex items-center justify-between px-3">
+          <p className="text-[10px] font-medium uppercase tracking-[0.22em] text-muted">Your playlists</p>
+          <button
+            type="button"
+            onClick={() => {
+              onNewPlaylist();
+              onClose?.();
+            }}
+            aria-label="New playlist"
+            title="New playlist"
+            className="flex size-6 items-center justify-center rounded-full border border-white/10 text-muted transition hover:border-white/25 hover:text-foreground"
+          >
+            <Plus className="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+        {playlists.length > 0 ? (
+          <ul className="flex flex-col gap-0.5">
+            {playlists.map((playlist) => {
+              const active = view === "playlist" && activePlaylistId === playlist.id;
+              const count = playlist.trackIds.length;
+              return (
+                <li key={playlist.id}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenPlaylist(playlist.id);
+                      onClose?.();
+                    }}
+                    aria-current={active ? "page" : undefined}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 rounded-xl px-3 py-1.5 text-left text-[13px] font-medium transition",
+                      active
+                        ? "bg-white/[0.09] text-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                        : "text-muted hover:bg-white/[0.05] hover:text-foreground",
+                    )}
+                  >
+                    <PlaylistCover
+                      playlist={playlist}
+                      className="size-6 shrink-0 rounded-md border border-white/10"
+                    />
+                    <span className="min-w-0 flex-1 truncate">{playlist.name}</span>
+                    <span className="shrink-0 text-[11px] tabular-nums text-muted/80">{count}</span>
+                    {active && <span className="size-1.5 shrink-0 rounded-full bg-aqua" aria-hidden="true" />}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              onNewPlaylist();
+              onClose?.();
+            }}
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-[12.5px] text-muted transition hover:bg-white/[0.05] hover:text-foreground"
+          >
+            <ListMusic className="size-4 shrink-0" aria-hidden="true" />
+            No playlists yet — create one
+          </button>
+        )}
 
         <div className="my-3 h-px bg-white/[0.06]" aria-hidden="true" />
 
@@ -211,6 +319,15 @@ export interface AppShellProps {
   onBackToLanding: () => void;
 }
 
+type PlaylistDialogState =
+  | { type: "add-song" }
+  | { type: "create" }
+  | { type: "rename"; playlistId: string }
+  | { type: "delete"; playlistId: string }
+  | { type: "add-tracks"; playlistId: string }
+  | { type: "add-to-playlist"; trackId: string }
+  | null;
+
 export function AppShell({
   user,
   settings,
@@ -234,15 +351,115 @@ export function AppShell({
   const [likedIds, setLikedIds] = useState<string[]>(["midnight-static", "citrus-halo"]);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [offlineIds, setOfflineIds] = useState<string[]>([]);
+  // Imported tracks load first so playlists can resolve their IDs during sanitizing.
+  const [customTracks, setCustomTracks] = useState<ImportedTrack[]>(() => {
+    const loaded = loadImportedTracks(user.email);
+    setImportedTrackRegistry(loaded);
+    return loaded;
+  });
+  const [playlists, setPlaylists] = useState<Playlist[]>(() => loadPlaylists(user.email));
+  const [spotifySession, setSpotifySession] = useState<SpotifySession>(() => loadSpotifySession());
+  const [engineDuration, setEngineDuration] = useState(0);
+  const [seekRequest, setSeekRequest] = useState<{ token: number; seconds: number } | null>(null);
+  const [activePlaylistId, setActivePlaylistId] = useState<string | null>(null);
+  const [queuePlaylistId, setQueuePlaylistId] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<PlaylistDialogState>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   const current = trackById(currentId) ?? catalog[0];
+  const currentImported = isImportedTrack(current);
+  const currentDuration = currentImported
+    ? engineDuration > 0
+      ? engineDuration
+      : current.duration
+    : current.duration;
+  const activePlaylist = activePlaylistId
+    ? (playlists.find((playlist) => playlist.id === activePlaylistId) ?? null)
+    : null;
+  const queuePlaylist = queuePlaylistId
+    ? (playlists.find((playlist) => playlist.id === queuePlaylistId) ?? null)
+    : null;
+  const queueTracks = useMemo(() => {
+    if (!queuePlaylist) return catalog;
+    const resolved = playlistTracks(queuePlaylist);
+    return resolved.length > 0 ? resolved : catalog;
+  }, [queuePlaylist]);
+
   const progressRef = useRef(0);
   const mainRef = useRef<HTMLElement>(null);
   const endRef = useRef<() => void>(() => {});
+  const playlistOwnerRef = useRef(user.email);
+  const libraryOwnerRef = useRef(user.email);
+  const paletteAttemptsRef = useRef<Set<string>>(new Set());
+  const toastTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     mainRef.current?.scrollTo({ top: 0 });
   }, [view]);
+
+  const updateCustomTracks = useCallback(
+    (updater: (prev: ImportedTrack[]) => ImportedTrack[]) => {
+      setCustomTracks((prev) => {
+        const next = updater(prev);
+        setImportedTrackRegistry(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (libraryOwnerRef.current !== user.email) return;
+    saveImportedTracks(user.email, customTracks);
+  }, [user.email, customTracks]);
+
+  useEffect(() => {
+    if (playlistOwnerRef.current !== user.email) return;
+    savePlaylists(user.email, playlists);
+  }, [user.email, playlists]);
+
+  useEffect(() => {
+    if (playlistOwnerRef.current === user.email && libraryOwnerRef.current === user.email) return;
+    playlistOwnerRef.current = user.email;
+    libraryOwnerRef.current = user.email;
+    const nextTracks = loadImportedTracks(user.email);
+    setImportedTrackRegistry(nextTracks);
+    setCustomTracks(nextTracks);
+    setPlaylists(loadPlaylists(user.email));
+  }, [user.email]);
+
+  useEffect(() => {
+    if (!isImportedTrack(current)) return;
+    const { id, thumbnail, paletteFromImage: paletteReady } = current;
+    if (!thumbnail || paletteReady || paletteAttemptsRef.current.has(id)) return;
+    paletteAttemptsRef.current.add(id);
+    let cancelled = false;
+    void paletteFromImage(thumbnail).then((palette) => {
+      if (cancelled || !palette) return;
+      updateCustomTracks((prev) =>
+        prev.map((track) =>
+          track.id === id
+            ? { ...track, accent: palette.accent, accent2: palette.accent2, paletteFromImage: true }
+            : track,
+        ),
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [current, updateCustomTracks]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const announce = (message: string) => {
+    setToast(message);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+  };
 
   const pushRecent = (id: string) =>
     setRecentIds((prev) => [id, ...prev.filter((item) => item !== id)].slice(0, 8));
@@ -251,49 +468,65 @@ export function AppShell({
     progressRef.current = 0;
     setCurrentId(id);
     setProgress(0);
+    setEngineDuration(0);
+    setSeekRequest(null);
     setPlaying(autoplay);
     pushRecent(id);
   };
 
   const togglePlay = () => {
-    if (!playing && progressRef.current >= current.duration - 0.05) {
+    if (!playing && currentDuration > 0 && progressRef.current >= currentDuration - 0.05) {
       progressRef.current = 0;
       setProgress(0);
+      if (currentImported) {
+        setSeekRequest((prev) => ({ token: (prev?.token ?? 0) + 1, seconds: 0 }));
+      }
     }
     if (!playing) pushRecent(currentId);
     setPlaying((prev) => !prev);
   };
 
   const seek = (seconds: number) => {
-    const clamped = Math.min(Math.max(0, seconds), current.duration);
+    const max = currentDuration > 0 ? currentDuration : Math.max(0, seconds);
+    const clamped = Math.min(Math.max(0, seconds), max);
     progressRef.current = clamped;
     setProgress(clamped);
+    if (currentImported) {
+      setSeekRequest((prev) => ({ token: (prev?.token ?? 0) + 1, seconds: clamped }));
+    }
   };
 
   useEffect(() => {
     endRef.current = () => {
       if (repeat === "one") return;
       if (shuffle) {
-        const others = catalog.filter((track) => track.id !== currentId);
+        const others = queueTracks.filter((track) => track.id !== currentId);
         const pick = others[Math.floor(Math.random() * others.length)];
         if (pick) selectTrack(pick.id, true);
-        return;
-      }
-      const index = catalog.findIndex((track) => track.id === currentId);
-      if (index === catalog.length - 1) {
-        if (repeat === "all") selectTrack(catalog[0].id, true);
+        else if (repeat === "all") selectTrack(currentId, true);
         else setPlaying(false);
         return;
       }
-      selectTrack(catalog[index + 1].id, true);
+      const index = queueTracks.findIndex((track) => track.id === currentId);
+      if (index === -1) {
+        selectTrack(queueTracks[0].id, true);
+        return;
+      }
+      if (index === queueTracks.length - 1) {
+        if (repeat === "all") selectTrack(queueTracks[0].id, true);
+        else setPlaying(false);
+        return;
+      }
+      selectTrack(queueTracks[index + 1].id, true);
     };
   });
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || currentImported) return;
     let frame = 0;
     let last = performance.now();
     const duration = current.duration;
+    if (duration <= 0) return;
 
     const tick = (now: number) => {
       const delta = (now - last) / 1000;
@@ -312,17 +545,18 @@ export function AppShell({
 
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, [playing, current.duration]);
+  }, [playing, current.duration, currentImported]);
 
   const goNext = () => {
     if (shuffle) {
-      const others = catalog.filter((track) => track.id !== currentId);
+      const others = queueTracks.filter((track) => track.id !== currentId);
       const pick = others[Math.floor(Math.random() * others.length)];
       if (pick) selectTrack(pick.id, playing);
       return;
     }
-    const index = catalog.findIndex((track) => track.id === currentId);
-    selectTrack(catalog[(index + 1) % catalog.length].id, playing);
+    const index = queueTracks.findIndex((track) => track.id === currentId);
+    const next = index === -1 ? 0 : (index + 1) % queueTracks.length;
+    selectTrack(queueTracks[next].id, playing);
   };
 
   const goPrev = () => {
@@ -330,13 +564,18 @@ export function AppShell({
       seek(0);
       return;
     }
-    const index = catalog.findIndex((track) => track.id === currentId);
-    selectTrack(catalog[(index - 1 + catalog.length) % catalog.length].id, playing);
+    const index = queueTracks.findIndex((track) => track.id === currentId);
+    const prev = index <= 0 ? queueTracks.length - 1 : index - 1;
+    selectTrack(queueTracks[prev].id, playing);
   };
 
   const handleActivate = (track: Track) => {
-    if (track.id === currentId) togglePlay();
-    else selectTrack(track.id, true);
+    if (track.id === currentId) {
+      togglePlay();
+      return;
+    }
+    setQueuePlaylistId(null);
+    selectTrack(track.id, true);
   };
 
   const handleToggleLike = (track: Track) => {
@@ -351,6 +590,180 @@ export function AppShell({
     );
   };
 
+  const handleEngineProgress = useCallback((position: number, duration: number) => {
+    const safePosition = Number.isFinite(position) && position > 0 ? position : 0;
+    progressRef.current = safePosition;
+    setProgress(safePosition);
+    if (Number.isFinite(duration) && duration > 0) setEngineDuration(duration);
+  }, []);
+
+  const handleEnginePlayingChange = useCallback((next: boolean) => {
+    setPlaying(next);
+  }, []);
+
+  const handleEngineEnded = () => {
+    if (repeat === "one") {
+      progressRef.current = 0;
+      setProgress(0);
+      setSeekRequest((prev) => ({ token: (prev?.token ?? 0) + 1, seconds: 0 }));
+      setPlaying(true);
+      return;
+    }
+    endRef.current();
+  };
+
+  const handleSpotifySessionChange = (next: SpotifySession) => {
+    setSpotifySession(next);
+    saveSpotifySession(next);
+  };
+
+  const handleAddTrack = (track: ImportedTrack) => {
+    updateCustomTracks((prev) => [...prev.filter((item) => item.id !== track.id), track]);
+    setDialog(null);
+    announce(`Added ${track.title}`);
+  };
+
+  const handleRemoveImportedTrack = (trackId: string) => {
+    const target = customTracks.find((track) => track.id === trackId);
+    updateCustomTracks((prev) => prev.filter((track) => track.id !== trackId));
+    setPlaylists((prev) =>
+      prev.map((playlist) =>
+        playlist.trackIds.includes(trackId)
+          ? {
+              ...playlist,
+              trackIds: playlist.trackIds.filter((id) => id !== trackId),
+              updatedAt: Date.now(),
+            }
+          : playlist,
+      ),
+    );
+    setLikedIds((prev) => prev.filter((id) => id !== trackId));
+    setRecentIds((prev) => prev.filter((id) => id !== trackId));
+    setOfflineIds((prev) => prev.filter((id) => id !== trackId));
+    if (currentId === trackId) {
+      setQueuePlaylistId(null);
+      selectTrack(catalog[0].id, false);
+    }
+    announce(target ? `Removed ${target.title}` : "Removed from your library");
+  };
+
+  const setTrackInPlaylist = (playlistId: string, trackId: string, include: boolean) => {
+    setPlaylists((prev) =>
+      prev.map((playlist) => {
+        if (playlist.id !== playlistId) return playlist;
+        const has = playlist.trackIds.includes(trackId);
+        if (has === include) return playlist;
+        return {
+          ...playlist,
+          trackIds: include
+            ? [...playlist.trackIds, trackId]
+            : playlist.trackIds.filter((id) => id !== trackId),
+          updatedAt: Date.now(),
+        };
+      }),
+    );
+  };
+
+  const playFromPlaylist = (playlist: Playlist, startId?: string, shuffleFirst = false) => {
+    const tracks = playlistTracks(playlist);
+    if (tracks.length === 0) return;
+    setQueuePlaylistId(playlist.id);
+    if (shuffleFirst) setShuffle(true);
+    const pick =
+      startId && tracks.some((track) => track.id === startId)
+        ? startId
+        : shuffleFirst
+          ? (randomTrackId(tracks) ?? tracks[0].id)
+          : tracks[0].id;
+    selectTrack(pick, true);
+  };
+
+  const handlePlayPlaylist = (playlist: Playlist, toggleIfActive: boolean) => {
+    if (playlistTracks(playlist).length === 0) return;
+    if (toggleIfActive && queuePlaylistId === playlist.id) {
+      togglePlay();
+      return;
+    }
+    playFromPlaylist(playlist);
+  };
+
+  const openPlaylist = (playlistId: string) => {
+    setActivePlaylistId(playlistId);
+    navigateTo("playlist");
+  };
+
+  const handleCreatePlaylist = (values: { name: string; description: string }) => {
+    const playlist = newPlaylist(values.name, values.description);
+    setPlaylists((prev) => [...prev, playlist]);
+    setDialog(null);
+    setActivePlaylistId(playlist.id);
+    navigateTo("playlist");
+    announce("Playlist created");
+  };
+
+  const handleUpdatePlaylist = (playlistId: string, values: { name: string; description: string }) => {
+    setPlaylists((prev) =>
+      prev.map((playlist) =>
+        playlist.id === playlistId
+          ? {
+              ...playlist,
+              name: values.name,
+              description: values.description,
+              updatedAt: Date.now(),
+            }
+          : playlist,
+      ),
+    );
+    setDialog(null);
+    announce("Playlist updated");
+  };
+
+  const handleDeletePlaylist = (playlistId: string) => {
+    const target = playlists.find((playlist) => playlist.id === playlistId);
+    setPlaylists((prev) => prev.filter((playlist) => playlist.id !== playlistId));
+    setDialog(null);
+    if (queuePlaylistId === playlistId) setQueuePlaylistId(null);
+    if (activePlaylistId === playlistId) {
+      setActivePlaylistId(null);
+      if (view === "playlist") navigateTo("playlists");
+    }
+    announce(target ? `Deleted ${target.name}` : "Playlist deleted");
+  };
+
+  const handleToggleTrackInPlaylist = (playlistId: string, trackId: string) => {
+    const playlist = playlists.find((item) => item.id === playlistId);
+    if (!playlist) return;
+    const has = playlist.trackIds.includes(trackId);
+    setTrackInPlaylist(playlistId, trackId, !has);
+    announce(has ? `Removed from ${playlist.name}` : `Added to ${playlist.name}`);
+  };
+
+  const handleRemoveTrack = (playlistId: string, trackId: string) => {
+    const playlist = playlists.find((item) => item.id === playlistId);
+    setTrackInPlaylist(playlistId, trackId, false);
+    if (playlist) announce(`Removed from ${playlist.name}`);
+  };
+
+  const handleMoveTrack = (playlistId: string, trackId: string, direction: -1 | 1) => {
+    setPlaylists((prev) =>
+      prev.map((playlist) => {
+        if (playlist.id !== playlistId) return playlist;
+        const index = playlist.trackIds.indexOf(trackId);
+        const target = index + direction;
+        if (index < 0 || target < 0 || target >= playlist.trackIds.length) return playlist;
+        const trackIds = [...playlist.trackIds];
+        [trackIds[index], trackIds[target]] = [trackIds[target], trackIds[index]];
+        return { ...playlist, trackIds, updatedAt: Date.now() };
+      }),
+    );
+  };
+
+  const handleCreatePlaylistForTrack = (track: Track, name: string) => {
+    const playlist = newPlaylist(name, "", [track.id]);
+    setPlaylists((prev) => [...prev, playlist]);
+    announce(`Created ${playlist.name}`);
+  };
+
   const navigateTo = (next: AppView) => {
     onViewChange(next);
     setLyricsOpen(false);
@@ -362,7 +775,7 @@ export function AppShell({
   const glowSecondary = settings.dynamicCoverColors ? current.accent2 : theme.accent2;
 
   const activeStyle = cinemaStyles.find((style) => style.id === settings.cinemaMode) ?? cinemaStyles[0];
-  const ratio = current.duration > 0 ? progress / current.duration : 0;
+  const ratio = currentDuration > 0 ? progress / currentDuration : 0;
 
   const interaction: TrackInteraction = {
     currentId,
@@ -370,13 +783,18 @@ export function AppShell({
     likedIds,
     onActivate: handleActivate,
     onToggleLike: handleToggleLike,
+    onAddToPlaylist: (track) => setDialog({ type: "add-to-playlist", trackId: track.id }),
   };
 
   const sidebar = (onClose?: () => void) => (
     <SidebarContent
       view={view}
       settings={settings}
+      playlists={playlists}
+      activePlaylistId={activePlaylistId}
       onNavigate={navigateTo}
+      onOpenPlaylist={openPlaylist}
+      onNewPlaylist={() => setDialog({ type: "create" })}
       onBackToLanding={onBackToLanding}
       onLogout={onLogout}
       onClose={onClose}
@@ -386,10 +804,77 @@ export function AppShell({
   let content: ReactNode = null;
   switch (view) {
     case "home":
-      content = <HomeView user={user} recentIds={recentIds} interaction={interaction} />;
+      content = (
+        <HomeView
+          user={user}
+          recentIds={recentIds}
+          interaction={interaction}
+          onAddSong={() => setDialog({ type: "add-song" })}
+        />
+      );
       break;
     case "library":
-      content = <LibraryView interaction={interaction} />;
+      content = (
+        <LibraryView
+          interaction={interaction}
+          importedTracks={customTracks}
+          onAddSong={() => setDialog({ type: "add-song" })}
+          onRemoveImported={handleRemoveImportedTrack}
+        />
+      );
+      break;
+    case "playlists":
+      content = (
+        <PlaylistsView
+          playlists={playlists}
+          queuePlaylistId={queuePlaylistId}
+          onOpen={openPlaylist}
+          onPlayPlaylist={(playlistId) => {
+            const playlist = playlists.find((item) => item.id === playlistId);
+            if (playlist) handlePlayPlaylist(playlist, false);
+          }}
+          onCreate={() => setDialog({ type: "create" })}
+        />
+      );
+      break;
+    case "playlist":
+      content = activePlaylist ? (
+        <PlaylistView
+          playlist={activePlaylist}
+          interaction={{
+            currentId,
+            playing,
+            likedIds,
+            onActivate: (track) => {
+              if (track.id === currentId && queuePlaylistId === activePlaylist.id) togglePlay();
+              else playFromPlaylist(activePlaylist, track.id);
+            },
+            onToggleLike: handleToggleLike,
+            onAddToPlaylist: (track) => setDialog({ type: "add-to-playlist", trackId: track.id }),
+          }}
+          queueActive={queuePlaylistId === activePlaylist.id}
+          playing={playing}
+          onBack={() => navigateTo("playlists")}
+          onPlay={() => handlePlayPlaylist(activePlaylist, true)}
+          onShuffle={() => playFromPlaylist(activePlaylist, undefined, true)}
+          onAddTracks={() => setDialog({ type: "add-tracks", playlistId: activePlaylist.id })}
+          onRename={() => setDialog({ type: "rename", playlistId: activePlaylist.id })}
+          onDelete={() => setDialog({ type: "delete", playlistId: activePlaylist.id })}
+          onRemoveTrack={(trackId) => handleRemoveTrack(activePlaylist.id, trackId)}
+          onMoveTrack={(trackId, direction) => handleMoveTrack(activePlaylist.id, trackId, direction)}
+        />
+      ) : (
+        <PlaylistsView
+          playlists={playlists}
+          queuePlaylistId={queuePlaylistId}
+          onOpen={openPlaylist}
+          onPlayPlaylist={(playlistId) => {
+            const playlist = playlists.find((item) => item.id === playlistId);
+            if (playlist) handlePlayPlaylist(playlist, false);
+          }}
+          onCreate={() => setDialog({ type: "create" })}
+        />
+      );
       break;
     case "liked":
       content = <LikedView interaction={interaction} />;
@@ -401,7 +886,13 @@ export function AppShell({
       content = <LocalView interaction={interaction} />;
       break;
     case "search":
-      content = <SearchView interaction={interaction} />;
+      content = (
+        <SearchView
+          interaction={interaction}
+          importedTracks={customTracks}
+          onAddSong={() => setDialog({ type: "add-song" })}
+        />
+      );
       break;
     case "cinema":
       content = (
@@ -424,9 +915,89 @@ export function AppShell({
           settings={settings}
           onSaveSettings={onSettingsChange}
           onSaveProfile={onUserChange}
+          spotifySession={spotifySession}
+          onSpotifySessionChange={handleSpotifySessionChange}
         />
       );
       break;
+  }
+
+  let dialogNode: ReactNode = null;
+  if (dialog?.type === "add-song") {
+    dialogNode = (
+      <AddSongDialog
+        key="add-song"
+        existingIds={customTracks.map((track) => track.id)}
+        onAdd={handleAddTrack}
+        onClose={() => setDialog(null)}
+      />
+    );
+  } else if (dialog?.type === "create") {
+    dialogNode = (
+      <PlaylistFormDialog
+        key="playlist-create"
+        mode="create"
+        existingNames={playlists.map((playlist) => playlist.name)}
+        onSubmit={handleCreatePlaylist}
+        onClose={() => setDialog(null)}
+      />
+    );
+  } else if (dialog?.type === "rename") {
+    const target = playlists.find((playlist) => playlist.id === dialog.playlistId);
+    if (target) {
+      dialogNode = (
+        <PlaylistFormDialog
+          key="playlist-rename"
+          mode="rename"
+          initialName={target.name}
+          initialDescription={target.description}
+          existingNames={playlists
+            .filter((playlist) => playlist.id !== target.id)
+            .map((playlist) => playlist.name)}
+          onSubmit={(values) => handleUpdatePlaylist(target.id, values)}
+          onClose={() => setDialog(null)}
+        />
+      );
+    }
+  } else if (dialog?.type === "delete") {
+    const target = playlists.find((playlist) => playlist.id === dialog.playlistId);
+    if (target) {
+      dialogNode = (
+        <DeletePlaylistDialog
+          key="playlist-delete"
+          playlist={target}
+          onConfirm={() => handleDeletePlaylist(target.id)}
+          onClose={() => setDialog(null)}
+        />
+      );
+    }
+  } else if (dialog?.type === "add-tracks") {
+    const target = playlists.find((playlist) => playlist.id === dialog.playlistId);
+    if (target) {
+      dialogNode = (
+        <AddTracksDialog
+          key="playlist-add-tracks"
+          playlist={target}
+          onAdd={(trackId) => setTrackInPlaylist(target.id, trackId, true)}
+          onRemove={(trackId) => setTrackInPlaylist(target.id, trackId, false)}
+          onClose={() => setDialog(null)}
+        />
+      );
+    }
+  } else if (dialog?.type === "add-to-playlist") {
+    const track = trackById(dialog.trackId);
+    if (track) {
+      dialogNode = (
+        <AddToPlaylistDialog
+          key="playlist-add-to"
+          track={track}
+          playlists={playlists}
+          onToggle={(playlistId) => handleToggleTrackInPlaylist(playlistId, track.id)}
+          onCreateAndAdd={(name) => handleCreatePlaylistForTrack(track, name)}
+          onClose={() => setDialog(null)}
+        />
+      );
+    }
   }
 
   return (
@@ -489,7 +1060,7 @@ export function AppShell({
                   Sonora Desktop
                 </p>
                 <p className="truncate text-[13.5px] font-semibold tracking-[-0.01em] text-foreground">
-                  {viewTitles[view]}
+                  {view === "playlist" && activePlaylist ? activePlaylist.name : viewTitles[view]}
                 </p>
               </div>
             </div>
@@ -513,7 +1084,7 @@ export function AppShell({
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
-                  key={view}
+                  key={view === "playlist" ? `playlist-${activePlaylistId ?? "none"}` : view}
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -6 }}
@@ -542,8 +1113,25 @@ export function AppShell({
         </div>
       </div>
 
+      {currentImported && (
+        <ImportedPlayback
+          key={current.id}
+          track={current}
+          playing={playing}
+          volume={volume}
+          muted={muted}
+          spotify={spotifySession}
+          seekRequest={seekRequest}
+          onPlayingChange={handleEnginePlayingChange}
+          onProgress={handleEngineProgress}
+          onEnded={handleEngineEnded}
+          onOpenSettings={() => navigateTo("settings")}
+        />
+      )}
+
       <PlayerBar
         track={current}
+        duration={currentDuration}
         playing={playing}
         progress={progress}
         volume={volume}
@@ -568,6 +1156,25 @@ export function AppShell({
         onToggleLike={() => handleToggleLike(current)}
         onToggleLyrics={() => setLyricsOpen((prev) => !prev)}
       />
+
+      <AnimatePresence>{dialogNode}</AnimatePresence>
+
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: 10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed bottom-24 right-5 z-40 flex items-center gap-2 rounded-full border border-white/15 bg-elevated/95 px-4 py-2.5 text-[13px] font-medium text-foreground shadow-[0_20px_50px_-12px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:right-8"
+          >
+            <Check className="size-4 text-aqua" aria-hidden="true" />
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

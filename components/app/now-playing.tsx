@@ -65,7 +65,13 @@ export function NowPlaying({
                 style={{ background: `radial-gradient(circle, ${track.accent}, transparent 68%)` }}
               />
               <div className="overflow-hidden rounded-[28px] border border-white/10 shadow-[0_40px_100px_-30px_rgba(0,0,0,1)]">
-                <CoverArt variant={track.cover} accent={track.accent} accent2={track.accent2} className="aspect-square w-full" />
+                <CoverArt
+                  variant={track.cover}
+                  accent={track.accent}
+                  accent2={track.accent2}
+                  src={track.thumbnail}
+                  className="aspect-square w-full"
+                />
               </div>
             </div>
 
@@ -89,6 +95,7 @@ export function NowPlaying({
               variant={track.cover}
               accent={track.accent}
               accent2={track.accent2}
+              src={track.thumbnail}
               grain={false}
               className="absolute inset-0 scale-125 opacity-55 blur-3xl"
             />

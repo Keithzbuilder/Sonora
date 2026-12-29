@@ -17,11 +17,14 @@ import { CoverArt } from "@/components/landing/cover-art";
 import { formatTime } from "@/components/landing/use-mock-playback";
 import type { Track } from "@/components/landing/data";
 import { cn } from "@/lib/cn";
+import { isImportedTrack } from "@/lib/imported-tracks";
 
 export type RepeatMode = "off" | "all" | "one";
 
 export interface PlayerBarProps {
   track: Track;
+  /** Real duration reported by the active playback engine; falls back to track.duration. */
+  duration: number;
   playing: boolean;
   progress: number;
   volume: number;
@@ -47,6 +50,7 @@ const iconButton =
 
 export function PlayerBar({
   track,
+  duration,
   playing,
   progress,
   volume,
@@ -66,9 +70,11 @@ export function PlayerBar({
   onToggleLike,
   onToggleLyrics,
 }: PlayerBarProps) {
-  const pct = Math.min(100, Math.max(0, (progress / track.duration) * 100));
+  const total = duration > 0 ? duration : track.duration;
+  const pct = total > 0 ? Math.min(100, Math.max(0, (progress / total) * 100)) : 0;
   const volPct = muted ? 0 : Math.round(volume * 100);
   const repeatLabel = repeat === "off" ? "off" : repeat === "all" ? "all tracks" : "this track";
+  const imported = isImportedTrack(track);
 
   return (
     <footer
@@ -84,12 +90,23 @@ export function PlayerBar({
       <div className="mx-auto flex max-w-[1600px] items-center gap-3 px-4 py-3 sm:gap-5 sm:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-3 lg:w-[300px] lg:flex-none">
           <div className="relative size-12 shrink-0 overflow-hidden rounded-xl border border-white/10">
-            <CoverArt variant={track.cover} accent={track.accent} accent2={track.accent2} className="size-full" />
+            <CoverArt
+              variant={track.cover}
+              accent={track.accent}
+              accent2={track.accent2}
+              src={track.thumbnail}
+              className="size-full"
+            />
           </div>
           <div className="min-w-0">
             <p className="truncate text-[13px] font-semibold text-foreground">{track.title}</p>
             <p className="truncate text-[12px] text-muted">{track.artist}</p>
           </div>
+          {imported && (
+            <span className="hidden shrink-0 rounded-full border border-white/10 px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-[0.14em] text-muted lg:inline">
+              {track.source.provider === "youtube" ? "YouTube" : "Spotify"}
+            </span>
+          )}
           <button
             type="button"
             onClick={onToggleLike}
@@ -153,17 +170,20 @@ export function PlayerBar({
             <input
               type="range"
               min={0}
-              max={Math.round(track.duration)}
+              max={Math.max(1, Math.round(total))}
               step={1}
               value={Math.round(progress)}
+              disabled={total <= 0}
               onChange={(event) => onSeek(Number(event.target.value))}
               aria-label={`Seek in ${track.title}`}
-              className="range h-1 min-w-0 flex-1"
+              className="range h-1 min-w-0 flex-1 disabled:cursor-not-allowed disabled:opacity-50"
               style={{
                 background: `linear-gradient(to right, #f6f6f9 ${pct}%, rgba(255,255,255,0.16) ${pct}%)`,
               }}
             />
-            <span className="w-9 text-[11px] tabular-nums text-muted">{formatTime(track.duration)}</span>
+            <span className="w-9 text-[11px] tabular-nums text-muted">
+              {total > 0 ? formatTime(total) : "--:--"}
+            </span>
           </div>
         </div>
 

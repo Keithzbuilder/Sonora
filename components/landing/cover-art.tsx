@@ -51,6 +51,7 @@ export function CoverArt({
   className,
   grain = true,
   style,
+  src,
 }: {
   variant: CoverVariant;
   accent: string;
@@ -58,7 +59,32 @@ export function CoverArt({
   className?: string;
   grain?: boolean;
   style?: CSSProperties;
+  src?: string;
 }) {
+  if (src) {
+    return (
+      <div
+        aria-hidden="true"
+        className={cn("relative isolate overflow-hidden bg-elevated", className)}
+        style={style}
+      >
+        {/* Remote cover art comes from YouTube / Spotify CDNs, so it stays a plain img. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="size-full object-cover"
+        />
+        {grain && (
+          <div className="grain absolute inset-0" style={{ "--grain-opacity": 0.14 } as CSSProperties} />
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       aria-hidden="true"

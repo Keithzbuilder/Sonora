@@ -1,8 +1,11 @@
 import { tracks, type Track } from "@/components/landing/data";
+import { findImportedTrack } from "@/lib/imported-tracks";
 
 export type AppView =
   | "home"
   | "library"
+  | "playlists"
+  | "playlist"
   | "liked"
   | "recents"
   | "local"
@@ -14,6 +17,8 @@ export type AppView =
 export const viewTitles: Record<AppView, string> = {
   home: "Music",
   library: "Library",
+  playlists: "Playlists",
+  playlist: "Playlist",
   liked: "Liked Songs",
   recents: "Recents",
   local: "Local Files",
@@ -74,7 +79,7 @@ export const catalog: Track[] = [...tracks, ...localTracks];
 
 export function trackById(id: string | null): Track | undefined {
   if (!id) return undefined;
-  return catalog.find((track) => track.id === id);
+  return catalog.find((track) => track.id === id) ?? findImportedTrack(id);
 }
 
 export function trackSizeMb(track: Track): number {

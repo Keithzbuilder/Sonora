@@ -16,6 +16,8 @@ export interface Track {
   cover: CoverVariant;
   accent: string;
   accent2: string;
+  /** Remote artwork for imported YouTube / Spotify tracks. */
+  thumbnail?: string;
 }
 
 export const tracks: Track[] = [
